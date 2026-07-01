@@ -1,0 +1,229 @@
+<title>Liquid Glass — 마우스 추적 국소 물결 효과 데모</title>
+<style>
+  @property --r { syntax: '<length>'; inherits: false; initial-value: 0px; }
+
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: grid;
+    place-items: center;
+    gap: 2.5rem;
+    padding: 5rem 1.25rem;
+    font-family: "Helvetica Neue", Arial, "Apple SD Gothic Neo", sans-serif;
+    background: radial-gradient(125% 125% at 50% 0%, #ffffff 0%, #eef1f7 55%, #dde3ee 100%);
+    color: #1b2433;
+    overflow-x: hidden;
+  }
+
+  .stage { position: relative; display: inline-block; line-height: 1; }
+
+  .title {
+    font-size: clamp(3rem, 14vw, 9rem);
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 1;
+    margin: 0;
+    user-select: none;
+    color: #161e2b;
+    white-space: nowrap;
+  }
+
+  /* 위에 겹치는 "왜곡 레이어" — 커서 주변 원형 마스크 안에서만 보인다 */
+  .title.glass {
+    position: absolute;
+    inset: 0;
+    filter: url(#glass-distortion);
+    /* 마우스 중심 원형 마스크: 중심은 선명, 가장자리는 부드럽게 사라짐 (= falloff) */
+    --mx: -999px; --my: -999px; --r: 0px;
+    -webkit-mask: radial-gradient(circle var(--r) at var(--mx) var(--my),
+                  #000 0%, #000 38%, transparent 80%) no-repeat;
+            mask: radial-gradient(circle var(--r) at var(--mx) var(--my),
+                  #000 0%, #000 38%, transparent 80%) no-repeat;
+    transition: --r .28s cubic-bezier(.16,.84,.44,1);
+    pointer-events: none;
+  }
+
+  .hit { position: absolute; inset: -8% -4%; cursor: pointer; }
+
+  .sub { text-align: center; opacity: .5; font-size: .95rem; letter-spacing: .04em; margin-top: 1.4rem; }
+
+  .hint { font-size: .8rem; opacity: .5; max-width: 42ch; text-align: center; line-height: 1.6; }
+
+  .panel {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    gap: .6rem 1rem;
+    align-items: center;
+    width: min(440px, 92vw);
+    padding: 1.25rem 1.5rem;
+    background: rgba(255,255,255,.7);
+    border: 1px solid rgba(20,30,50,.1);
+    border-radius: 14px;
+    box-shadow: 0 10px 40px -20px rgba(30,50,90,.35);
+    font-size: .85rem;
+    backdrop-filter: blur(6px);
+  }
+  .panel h2 { grid-column: 1 / -1; margin: 0 0 .25rem; font-size: .72rem; text-transform: uppercase; letter-spacing: .12em; opacity: .45; }
+  .panel label { white-space: nowrap; opacity: .8; }
+  .panel input[type=range] { width: 100%; accent-color: #3b82f6; }
+  .panel output { font-variant-numeric: tabular-nums; opacity: .65; min-width: 3.4ch; text-align: right; }
+  .toggle { grid-column: 1 / -1; display: flex; align-items: center; gap: .5rem; opacity: .8; cursor: pointer; }
+  .toggle input { accent-color: #3b82f6; }
+
+  .defs-svg { position: absolute; width: 0; height: 0; pointer-events: none; }
+</style>
+
+<div class="title-wrap">
+  <div class="stage" id="stage">
+    <div class="title base">portfolio</div>
+    <div class="title glass" id="glass" aria-hidden="true">portfolio</div>
+    <div class="hit" id="hit"></div>
+  </div>
+  <div class="sub">글자 위에서 마우스를 움직여 보세요 — 커서 주변만 일렁이며 따라옵니다</div>
+</div>
+
+<p class="hint">
+  실제 사이트는 WebGL 셰이더로 <code>pow(clamp(1 − dist/radius, 0, 1), falloff)</code> 만큼<br>
+  마우스 중심 반경 안에서만 굴절을 적용합니다. 여기선 SVG 왜곡 레이어를 커서 원형 마스크로 재현했습니다.
+</p>
+
+<div class="panel">
+  <h2>파라미터</h2>
+
+  <label for="scale">왜곡 강도 (scale)</label>
+  <input type="range" id="scale" min="0" max="160" value="80">
+  <output id="scale-v">80</output>
+
+  <label for="bf">노이즈 주파수 (×1000)</label>
+  <input type="range" id="bf" min="1" max="30" value="7">
+  <output id="bf-v">7</output>
+
+  <label for="radius">렌즈 반경 (radius px)</label>
+  <input type="range" id="radius" min="30" max="220" value="110">
+  <output id="radius-v">110</output>
+
+  <label for="flow">출렁임 속도 (flow)</label>
+  <input type="range" id="flow" min="0" max="100" value="35">
+  <output id="flow-v">35</output>
+
+  <label class="toggle"><input type="checkbox" id="auto"> 마우스 없이 렌즈 자동 이동</label>
+</div>
+
+<!-- 원본(aikawakenichi.com)의 glass-distortion 필터 체인 재현 -->
+<svg class="defs-svg" aria-hidden="true">
+  <defs>
+    <filter id="glass-distortion" x="-30%" y="-30%" width="160%" height="160%" filterUnits="objectBoundingBox">
+      <feTurbulence id="glass-turbulence" type="fractalNoise"
+                    baseFrequency="0.007 0.014" numOctaves="1" seed="24" result="turbulence"></feTurbulence>
+      <feComponentTransfer in="turbulence" result="mapped">
+        <feFuncR type="gamma" amplitude="1" exponent="10" offset="0.5"></feFuncR>
+        <feFuncG type="gamma" amplitude="0" exponent="1" offset="0"></feFuncG>
+        <feFuncB type="gamma" amplitude="0" exponent="1" offset="0.5"></feFuncB>
+      </feComponentTransfer>
+      <feGaussianBlur id="glass-softmap-blur" in="turbulence" stdDeviation="7" result="softMap"></feGaussianBlur>
+      <feSpecularLighting in="softMap" surfaceScale="4" specularConstant="0.8"
+                          specularExponent="90" lighting-color="white" result="specLight">
+        <fePointLight x="-200" y="-200" z="180"></fePointLight>
+      </feSpecularLighting>
+      <feComposite in="specLight" in2="SourceGraphic" operator="arithmetic"
+                   k1="0" k2="1" k3="0.10" k4="0" result="litImage"></feComposite>
+      <!-- ★ 실제 픽셀 왜곡 -->
+      <feDisplacementMap id="glass-displacement" in="litImage" in2="softMap"
+                         scale="80" xChannelSelector="R" yChannelSelector="A" result="disp1"></feDisplacementMap>
+      <!-- 색수차(prism) -->
+      <feOffset id="glass-ca-map-offset" in="softMap" dx="0.4" dy="0" result="softMapCA"></feOffset>
+      <feDisplacementMap id="glass-displacement-ca" in="SourceGraphic" in2="softMapCA"
+                         scale="80" xChannelSelector="R" yChannelSelector="A" result="dispCA"></feDisplacementMap>
+      <feColorMatrix in="dispCA" type="matrix"
+                     values="0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0" result="caB"></feColorMatrix>
+      <feBlend in="disp1" in2="caB" mode="multiply"></feBlend>
+    </filter>
+  </defs>
+</svg>
+
+<script>
+  const stage = document.getElementById('stage');
+  const hit   = document.getElementById('hit');
+  const glass = document.getElementById('glass');
+  const turb  = document.getElementById('glass-turbulence');
+  const disp  = document.getElementById('glass-displacement');
+  const dispCA= document.getElementById('glass-displacement-ca');
+
+  const ui = {
+    scale:  document.getElementById('scale'),
+    bf:     document.getElementById('bf'),
+    radius: document.getElementById('radius'),
+    flow:   document.getElementById('flow'),
+    auto:   document.getElementById('auto'),
+  };
+  const out = {
+    scale:  document.getElementById('scale-v'),
+    bf:     document.getElementById('bf-v'),
+    radius: document.getElementById('radius-v'),
+    flow:   document.getElementById('flow-v'),
+  };
+
+  const params = { scale: 80, bfBase: 0.007, radius: 110, flow: 35 };
+  let phase = 0;
+  let inside = false;
+
+  function syncUI() {
+    out.scale.textContent  = ui.scale.value;
+    out.bf.textContent     = ui.bf.value;
+    out.radius.textContent = ui.radius.value;
+    out.flow.textContent   = ui.flow.value;
+    params.scale  = +ui.scale.value;
+    params.bfBase = +ui.bf.value / 1000;
+    params.radius = +ui.radius.value;
+    params.flow   = +ui.flow.value;
+    disp.setAttribute('scale', params.scale);
+    dispCA.setAttribute('scale', params.scale * 1.05);
+    if (inside || ui.auto.checked) glass.style.setProperty('--r', params.radius + 'px');
+  }
+  [ui.scale, ui.bf, ui.radius, ui.flow].forEach(el => el.addEventListener('input', syncUI));
+
+  // ── 마우스 추적: 커서 위치를 마스크 중심으로 ──────────────────
+  function setLens(clientX, clientY) {
+    const r = glass.getBoundingClientRect();
+    glass.style.setProperty('--mx', (clientX - r.left) + 'px');
+    glass.style.setProperty('--my', (clientY - r.top)  + 'px');
+  }
+  hit.addEventListener('pointerenter', () => {
+    inside = true;
+    if (!ui.auto.checked) glass.style.setProperty('--r', params.radius + 'px');
+  });
+  hit.addEventListener('pointermove', (e) => { if (!ui.auto.checked) setLens(e.clientX, e.clientY); });
+  hit.addEventListener('pointerleave', () => {
+    inside = false;
+    if (!ui.auto.checked) glass.style.setProperty('--r', '0px');
+  });
+
+  ui.auto.addEventListener('change', () => {
+    if (ui.auto.checked) glass.style.setProperty('--r', params.radius + 'px');
+    else if (!inside) glass.style.setProperty('--r', '0px');
+  });
+
+  // ── 메인 루프: 노이즈를 흔들어 수면 일렁임 + 자동 렌즈 이동 ──
+  function tick() {
+    phase += 0.016 * (params.flow / 35);
+
+    // feTurbulence엔 시간 파라미터가 없으므로 baseFrequency를 미세 진동 → 물결 흐름
+    const fx = params.bfBase * (1 + 0.18 * Math.sin(phase * 1.3));
+    const fy = params.bfBase * 2 * (1 + 0.18 * Math.cos(phase));
+    turb.setAttribute('baseFrequency', fx.toFixed(5) + ' ' + fy.toFixed(5));
+
+    // 자동 모드: 렌즈가 글자 위를 8자 궤적으로 순회
+    if (ui.auto.checked) {
+      const r = glass.getBoundingClientRect();
+      const cx = r.width / 2 + Math.sin(phase * 0.9) * r.width * 0.34;
+      const cy = r.height / 2 + Math.sin(phase * 1.7) * r.height * 0.28;
+      glass.style.setProperty('--mx', cx + 'px');
+      glass.style.setProperty('--my', cy + 'px');
+    }
+    requestAnimationFrame(tick);
+  }
+  syncUI();
+  requestAnimationFrame(tick);
+</script>
